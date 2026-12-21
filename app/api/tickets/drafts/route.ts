@@ -8,8 +8,7 @@ import { getDraftMarkers } from "@/lib/tickets/reply-drafts";
 const MAX_IDS = 200;
 
 // GET /api/tickets/drafts?ids=a,b,c — which of these tickets the caller has an
-// unsent reply draft on (`ticketIds`), and which colleagues have one on each
-// (`colleagueDrafts`: ticketId -> author names, read-only markers). The ticket list re-checks this on mount: a page
+// unsent reply draft on (`ticketIds`; never anyone else's). The ticket list re-checks this on mount: a page
 // restored by browser Back/Forward comes from Next's client router cache, not
 // the server, so its server-rendered "Draft" markers predate any draft typed
 // since. /api/tickets/* isn't covered by proxy.ts, so the session is checked
@@ -29,12 +28,9 @@ export async function GET(request: NextRequest) {
     .map((id) => id.trim())
     .filter(Boolean)
     .slice(0, MAX_IDS);
-  const { mine, others } = await getDraftMarkers(ids, session.user.id);
+  const { mine } = await getDraftMarkers(ids, session.user.id);
   return NextResponse.json(
-    {
-      ticketIds: [...mine],
-      colleagueDrafts: Object.fromEntries(others),
-    },
+    { ticketIds: [...mine] },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
