@@ -7,6 +7,12 @@ Notable changes to Docket. The format follows
 Docket is below 1.0.0, so a minor version bump can still contain a breaking change.
 Anything needing manual work on upgrade is called out under **Upgrade notes**.
 
+## [0.12.0] - 2026-12-21
+
+### Changed
+
+- **Reply drafts are private to the agent who wrote them.** Other agents no longer see your unsent draft: the read-only colleague drafts above the composer, the "Use this draft" button and the `/tickets` marker for a colleague's draft are removed. Your own draft still autosaves, restores on return, shows the "Draft" marker on `/tickets`, and is deleted once you send or discard it. `GET /api/tickets/drafts` now answers `{ ticketIds }` with your own drafts only; the `colleagueDrafts` key is gone. No database change.
+
 ## [0.11.0] - 2026-12-08
 
 ### Added
@@ -448,7 +454,8 @@ Replying by email, satisfaction ratings after a request is closed, a spreadsheet
 of the request list itself, one-click deploy buttons, and attachments and webhooks in the
 public API. See the Roadmap in the README.
 
-[Unreleased]: https://github.com/stack256org/docket/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/stack256org/docket/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/stack256org/docket/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/stack256org/docket/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/stack256org/docket/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/stack256org/docket/compare/v0.8.0...v0.9.0
