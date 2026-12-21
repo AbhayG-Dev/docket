@@ -358,7 +358,6 @@ async function TicketsResults({
     ...r,
     tags: tagsByTicket[r.id] ?? [],
     hasDraft: draftMarkers.mine.has(r.id),
-    colleagueDraftNames: draftMarkers.others.get(r.id) ?? [],
     linkedTicketNumbers: linkedByTicket[r.id] ?? [],
     updatedByName: updatedByTicket[r.id] ?? null,
     slaSnapshot: computeSlaSnapshot(
