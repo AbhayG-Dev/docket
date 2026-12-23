@@ -50,6 +50,24 @@ export async function publishTicketCommentCreated(
   await c?.trigger(`private-ticket-${ticketId}`, "comment.created", {});
 }
 
+/** Notify viewers that the ticket's AI summary finished, failed, or was
+ * edited so their page re-fetches it. */
+export async function publishTicketSummaryUpdated(
+  ticketId: string
+): Promise<void> {
+  const c = await getClient();
+  await c?.trigger(`private-ticket-${ticketId}`, "summary.updated", {});
+}
+
+/** Notify viewers that a message translation was cached, so other agents
+ * opening the ticket see it without reloading. */
+export async function publishTicketTranslationCreated(
+  ticketId: string
+): Promise<void> {
+  const c = await getClient();
+  await c?.trigger(`private-ticket-${ticketId}`, "translation.created", {});
+}
+
 /** Notify one user's notification bell of a new notification so it refetches at
  * once instead of waiting on its polling fallback. No-op when unconfigured. */
 export async function publishNotificationCreated(

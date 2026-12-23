@@ -1,4 +1,5 @@
 import { getIntegrationSettingsSummary } from "@/lib/integration-settings";
+import { AiProviderSettingsForm } from "./_components/ai-provider-settings-form";
 import { GoogleOAuthSettingsForm } from "./_components/google-oauth-settings-form";
 import { PushNotificationsSettingsForm } from "./_components/push-notifications-settings-form";
 import { PusherChannelsSettingsForm } from "./_components/pusher-channels-settings-form";
@@ -31,6 +32,11 @@ export default async function IntegrationsPage() {
       <PusherChannelsSettingsForm initial={settings.pusherChannels} />
       <PushNotificationsSettingsForm initial={settings} />
       <StorageSettingsForm initial={settings.storage} />
+      <AiProviderSettingsForm initial={settings.aiSummary} kind="summary" />
+      <AiProviderSettingsForm
+        initial={settings.aiTranslate}
+        kind="translator"
+      />
     </div>
   );
 }

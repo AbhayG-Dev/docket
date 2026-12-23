@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
+import { AiProviderSettingsForm } from "@/app/(admin)/admin/integrations/_components/ai-provider-settings-form";
 import { GoogleOAuthSettingsForm } from "@/app/(admin)/admin/integrations/_components/google-oauth-settings-form";
 import { PushNotificationsSettingsForm } from "@/app/(admin)/admin/integrations/_components/push-notifications-settings-form";
 import { PusherChannelsSettingsForm } from "@/app/(admin)/admin/integrations/_components/pusher-channels-settings-form";
@@ -35,6 +36,22 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // nothing in integration_settings has ever been saved yet — no need to fetch
 // current values like /admin/integrations does, every field starts blank.
 const EMPTY_INTEGRATION_SETTINGS: IntegrationSettingsSummary = {
+  aiSummary: {
+    baseUrl: "",
+    model: "",
+    hasApiKey: false,
+    lastTestedAt: null,
+    lastTestOk: null,
+    lastTestError: null,
+  },
+  aiTranslate: {
+    baseUrl: "",
+    model: "",
+    hasApiKey: false,
+    lastTestedAt: null,
+    lastTestOk: null,
+    lastTestError: null,
+  },
   smtp: {
     host: "",
     port: 587,
@@ -581,6 +598,16 @@ function IntegrationsStep({ onFinish }: { onFinish: () => void }) {
         <StorageSettingsForm
           collapsible
           initial={EMPTY_INTEGRATION_SETTINGS.storage}
+        />
+        <AiProviderSettingsForm
+          collapsible
+          initial={EMPTY_INTEGRATION_SETTINGS.aiSummary}
+          kind="summary"
+        />
+        <AiProviderSettingsForm
+          collapsible
+          initial={EMPTY_INTEGRATION_SETTINGS.aiTranslate}
+          kind="translator"
         />
       </div>
 

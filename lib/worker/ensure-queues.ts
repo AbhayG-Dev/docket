@@ -37,6 +37,11 @@ export const QUEUE_OPTIONS: Record<
     policy: "exclusive",
     retryLimit: 1,
   },
+  [JOB_NAMES.TICKET_SUMMARY_GENERATE]: {
+    expireInSeconds: 180,
+    policy: "standard",
+    retryLimit: 0,
+  },
   [JOB_NAMES.WEBHOOK_SEND]: {
     expireInSeconds: 300,
     policy: "standard",

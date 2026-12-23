@@ -58,6 +58,9 @@ export async function startWorker() {
   const { handleScaffoldHealthcheck } = await import(
     "@/lib/worker/handlers/scaffold-healthcheck"
   );
+  const { handleTicketSummaryGenerate } = await import(
+    "@/lib/worker/handlers/ticket-summary-generate"
+  );
   const { handleWebhookSend } = await import(
     "@/lib/worker/handlers/webhook-send"
   );
@@ -71,6 +74,7 @@ export async function startWorker() {
     work(JOB_NAMES.EMAIL_EVENTS_PRUNE, handleEmailEventsPrune),
     work(JOB_NAMES.RATE_LIMIT_HITS_PRUNE, handleRateLimitHitsPrune),
     work(JOB_NAMES.SCAFFOLD_HEALTHCHECK, handleScaffoldHealthcheck),
+    work(JOB_NAMES.TICKET_SUMMARY_GENERATE, handleTicketSummaryGenerate),
     work(JOB_NAMES.WEBHOOK_SEND, handleWebhookSend),
     work(JOB_NAMES.WEBHOOK_DELIVERIES_REAP, handleWebhookDeliveriesReap),
   ]);

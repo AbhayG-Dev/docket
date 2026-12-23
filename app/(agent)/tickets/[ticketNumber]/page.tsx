@@ -16,18 +16,23 @@ import { LocalDateTime } from "@/components/common/local-datetime";
 import { RichTextContent } from "@/components/common/rich-text-content";
 import { ScrollToBottomOnMount } from "@/components/common/scroll-to-bottom-on-mount";
 import { ADMIN_ROLE } from "@/config/platform";
-import { user } from "@/db/schema/auth";
-import { customers } from "@/db/schema/customers";
 import {
   ticketActivity,
   ticketAttachments,
   ticketComments,
   tickets,
-} from "@/db/schema/tickets";
+  ticketTranslations,
+} from "@/db/schema";
+import { user } from "@/db/schema/auth";
+import { customers } from "@/db/schema/customers";
 import { requireAgent } from "@/lib/authz";
 import { getCannedResponses } from "@/lib/canned-responses";
 import { getCustomFieldValues } from "@/lib/custom-fields";
 import { db } from "@/lib/db";
+import {
+  getAiSummarySettings,
+  getAiTranslateSettings,
+} from "@/lib/integration-settings";
 import { isRichTextEmpty } from "@/lib/rich-text";
 // import { getSlaPolicies, resolveSlaPolicy } from "@/lib/sla-policies";
 import { getPlatformSettings, getTicketActionSettings } from "@/lib/settings";
@@ -49,6 +54,7 @@ import { canDeleteAttachment } from "@/lib/tickets/attachment-permissions";
 import { ticketLinkLabel } from "@/lib/tickets/link-types";
 import { getTicketLinks } from "@/lib/tickets/links";
 import { getReplyDraft } from "@/lib/tickets/reply-drafts";
+import { getTicketSummary } from "@/lib/tickets/summaries";
 import {
   buildTicketsWhereClause,
   parseTicketListSort,
@@ -64,7 +70,15 @@ import { getInitials } from "@/lib/utils";
 import { AgentReplyForm } from "./_components/agent-reply-form";
 import { CustomerProfilePopover } from "./_components/customer-profile-popover";
 import { SplitCommentButton } from "./_components/split-comment-button";
+import {
+  MessageTranslateAction,
+  MessageTranslation,
+  ThreadTranslateToolbar,
+  ThreadTranslationsProvider,
+  type TranslationInfo,
+} from "./_components/thread-translations";
 import { TicketInfoSidebar } from "./_components/ticket-info-sidebar";
+import { TicketSummaryCard } from "./_components/ticket-summary-card";
 
 interface Props {
   params: Promise<{ ticketNumber: string }>;
@@ -353,6 +367,33 @@ export default async function AgentTicketDetailPage({
     }
   }
 
+  const [aiSummarySettings, aiTranslateSettings, summary, translationRows] =
+    await Promise.all([
+      getAiSummarySettings(),
+      getAiTranslateSettings(),
+      getTicketSummary(ticket.id),
+      db
+        .select({
+          messageKey: ticketTranslations.messageKey,
+          sourceLanguage: ticketTranslations.sourceLanguage,
+          translatedContent: ticketTranslations.translatedContent,
+        })
+        .from(ticketTranslations)
+        .where(eq(ticketTranslations.ticketId, ticket.id)),
+    ]);
+
+  const translations: Record<string, TranslationInfo> = {};
+  for (const row of translationRows) {
+    translations[row.messageKey] = {
+      language: row.sourceLanguage ?? "Unknown",
+      translatedContent: row.translatedContent,
+    };
+  }
+  const translatableKeys = [
+    ...(isRichTextEmpty(ticket.description) ? [] : ["description"]),
+    ...comments.filter((c) => !isRichTextEmpty(c.content)).map((c) => c.id),
+  ];
+
   const activity = await db
     .select()
     .from(ticketActivity)
@@ -512,155 +553,184 @@ export default async function AgentTicketDetailPage({
               </div>
             </div>
 
-            {/* Original description — customer's first message (left) */}
-            <div className="flex justify-start gap-2">
-              <CustomerProfilePopover
-                currentTicketId={ticket.id}
-                customerEmail={ticket.customerEmail}
-                customerId={ticket.customerId}
-                customerName={ticket.customerName}
-              >
-                <button
-                  className="size-7 rounded-full bg-primary text-primary-content flex items-center justify-center text-xs font-medium shrink-0"
-                  type="button"
-                >
-                  {getInitials(ticket.customerName)}
-                </button>
-              </CustomerProfilePopover>
-              <div className="min-w-0 max-w-[85%] wrap-break-word bg-base-300 rounded-xl border border-base-300 p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-sm font-medium text-base-content">
-                    {ticket.customerName}
-                  </span>
-                  <span className="text-xs text-base-content-muted">
-                    Customer
-                  </span>
-                  <span className="text-xs text-base-content-muted ml-auto shrink-0">
-                    <LocalDateTime date={ticket.createdAt} />
-                  </span>
-                </div>
-                {!isRichTextEmpty(ticket.description) && (
-                  <RichTextContent content={ticket.description} />
-                )}
-                {ticketLevelAttachments.length > 0 && (
-                  <div
-                    className={
-                      isRichTextEmpty(ticket.description)
-                        ? ""
-                        : "mt-4 pt-4 border-t border-base-300"
-                    }
-                  >
-                    <DeletableTicketAttachments
-                      items={ticketLevelAttachments.map((a) => ({
-                        id: a.id,
-                        url: storage.url(a.storageKey),
-                        filename: a.filename,
-                        mimeType: a.mimeType,
-                        fileSize: a.fileSize,
-                        canDelete: canDeleteAttachment(a.uploadedByRole),
-                      }))}
-                      ticketId={ticket.id}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
+            {/* AI handoff summary — always first so a new agent reads it
+                before the raw thread. */}
+            <TicketSummaryCard
+              aiConfigured={aiSummarySettings !== null}
+              currentMessageCount={comments.length + 1}
+              initialSummary={summary}
+              isAdmin={session.role === ADMIN_ROLE}
+              ticketId={ticket.id}
+            />
 
-            {/* Comment thread */}
-            {comments.map((comment) => {
-              const isCustomer = comment.authorRole === "customer";
-              const commentAttachments =
-                attachmentsByComment.get(comment.id) ?? [];
-              const avatarClassName = `size-7 rounded-full flex items-center justify-center text-xs font-medium shrink-0 ${
-                isCustomer
-                  ? "bg-primary text-primary-content"
-                  : "bg-stone text-white"
-              }`;
-              const avatar = isCustomer ? (
+            <ThreadTranslationsProvider
+              aiConfigured={aiTranslateSettings !== null}
+              initialTranslations={translations}
+              ticketId={ticket.id}
+            >
+              <ThreadTranslateToolbar
+                isAdmin={session.role === ADMIN_ROLE}
+                messageKeys={translatableKeys}
+              />
+
+              {/* Original description — customer's first message (left) */}
+              <div className="flex justify-start gap-2">
                 <CustomerProfilePopover
                   currentTicketId={ticket.id}
                   customerEmail={ticket.customerEmail}
                   customerId={ticket.customerId}
                   customerName={ticket.customerName}
                 >
-                  <button className={avatarClassName} type="button">
-                    {getInitials(comment.authorName)}
+                  <button
+                    className="size-7 rounded-full bg-primary text-primary-content flex items-center justify-center text-xs font-medium shrink-0"
+                    type="button"
+                  >
+                    {getInitials(ticket.customerName)}
                   </button>
                 </CustomerProfilePopover>
-              ) : (
-                <div className={avatarClassName}>
-                  {getInitials(comment.authorName)}
-                </div>
-              );
-              return (
-                <div
-                  className={`flex gap-2 ${isCustomer ? "justify-start" : "justify-end"}`}
-                  key={comment.id}
-                >
-                  {isCustomer && avatar}
-                  <div
-                    className={`min-w-0 max-w-[85%] wrap-break-word rounded-xl border p-4 ${
-                      comment.isInternal
-                        ? "bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:border-amber-900/70"
-                        : isCustomer
-                          ? "bg-base-300 border-base-300"
-                          : "bg-base-100 border-base-300"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 mb-2 flex-wrap">
-                      <span className="text-sm font-medium text-base-content">
-                        {comment.authorName}
-                      </span>
-                      {comment.isInternal && (
-                        <span className="flex items-center gap-1 text-xs text-amber-700 bg-amber-100 border border-amber-200 dark:text-amber-200 dark:bg-amber-900/60 dark:border-amber-800 rounded px-1.5 py-0.5">
-                          <LockSimpleIcon className="size-3" />
-                          Internal note
-                        </span>
-                      )}
-                      <span className="text-xs text-base-content-muted ml-auto shrink-0">
-                        <LocalDateTime date={comment.createdAt} />
-                      </span>
-                      {ticketActions.ticketSplitEnabled &&
-                        isCustomer &&
-                        !comment.isInternal && (
-                          <SplitCommentButton
-                            commentId={comment.id}
-                            ticketId={ticket.id}
-                            ticketNumber={ticket.ticketNumber}
-                            ticketSubject={ticket.subject}
-                          />
-                        )}
-                    </div>
-                    {!isRichTextEmpty(comment.content) && (
-                      <RichTextContent content={comment.content} />
-                    )}
-
-                    {commentAttachments.length > 0 && (
-                      <div
-                        className={
-                          isRichTextEmpty(comment.content)
-                            ? ""
-                            : "mt-3 pt-3 border-t border-base-300"
-                        }
-                      >
-                        <DeletableTicketAttachments
-                          items={commentAttachments.map((a) => ({
-                            id: a.id,
-                            url: storage.url(a.storageKey),
-                            filename: a.filename,
-                            mimeType: a.mimeType,
-                            fileSize: a.fileSize,
-                            canDelete: canDeleteAttachment(a.uploadedByRole),
-                          }))}
-                          ticketId={ticket.id}
-                        />
-                      </div>
+                <div className="min-w-0 max-w-[85%] wrap-break-word bg-base-300 rounded-xl border border-base-300 p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-sm font-medium text-base-content">
+                      {ticket.customerName}
+                    </span>
+                    <span className="text-xs text-base-content-muted">
+                      Customer
+                    </span>
+                    <span className="text-xs text-base-content-muted ml-auto shrink-0">
+                      <LocalDateTime date={ticket.createdAt} />
+                    </span>
+                    {!isRichTextEmpty(ticket.description) && (
+                      <MessageTranslateAction messageKey="description" />
                     )}
                   </div>
-                  {!isCustomer && avatar}
+                  {!isRichTextEmpty(ticket.description) && (
+                    <RichTextContent content={ticket.description} />
+                  )}
+                  <MessageTranslation messageKey="description" />
+                  {ticketLevelAttachments.length > 0 && (
+                    <div
+                      className={
+                        isRichTextEmpty(ticket.description)
+                          ? ""
+                          : "mt-4 pt-4 border-t border-base-300"
+                      }
+                    >
+                      <DeletableTicketAttachments
+                        items={ticketLevelAttachments.map((a) => ({
+                          id: a.id,
+                          url: storage.url(a.storageKey),
+                          filename: a.filename,
+                          mimeType: a.mimeType,
+                          fileSize: a.fileSize,
+                          canDelete: canDeleteAttachment(a.uploadedByRole),
+                        }))}
+                        ticketId={ticket.id}
+                      />
+                    </div>
+                  )}
                 </div>
-              );
-            })}
+              </div>
+
+              {/* Comment thread */}
+              {comments.map((comment) => {
+                const isCustomer = comment.authorRole === "customer";
+                const commentAttachments =
+                  attachmentsByComment.get(comment.id) ?? [];
+                const avatarClassName = `size-7 rounded-full flex items-center justify-center text-xs font-medium shrink-0 ${
+                  isCustomer
+                    ? "bg-primary text-primary-content"
+                    : "bg-stone text-white"
+                }`;
+                const avatar = isCustomer ? (
+                  <CustomerProfilePopover
+                    currentTicketId={ticket.id}
+                    customerEmail={ticket.customerEmail}
+                    customerId={ticket.customerId}
+                    customerName={ticket.customerName}
+                  >
+                    <button className={avatarClassName} type="button">
+                      {getInitials(comment.authorName)}
+                    </button>
+                  </CustomerProfilePopover>
+                ) : (
+                  <div className={avatarClassName}>
+                    {getInitials(comment.authorName)}
+                  </div>
+                );
+                return (
+                  <div
+                    className={`flex gap-2 ${isCustomer ? "justify-start" : "justify-end"}`}
+                    key={comment.id}
+                  >
+                    {isCustomer && avatar}
+                    <div
+                      className={`min-w-0 max-w-[85%] wrap-break-word rounded-xl border p-4 ${
+                        comment.isInternal
+                          ? "bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:border-amber-900/70"
+                          : isCustomer
+                            ? "bg-base-300 border-base-300"
+                            : "bg-base-100 border-base-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 mb-2 flex-wrap">
+                        <span className="text-sm font-medium text-base-content">
+                          {comment.authorName}
+                        </span>
+                        {comment.isInternal && (
+                          <span className="flex items-center gap-1 text-xs text-amber-700 bg-amber-100 border border-amber-200 dark:text-amber-200 dark:bg-amber-900/60 dark:border-amber-800 rounded px-1.5 py-0.5">
+                            <LockSimpleIcon className="size-3" />
+                            Internal note
+                          </span>
+                        )}
+                        <span className="text-xs text-base-content-muted ml-auto shrink-0">
+                          <LocalDateTime date={comment.createdAt} />
+                        </span>
+                        {!isRichTextEmpty(comment.content) && (
+                          <MessageTranslateAction messageKey={comment.id} />
+                        )}
+                        {ticketActions.ticketSplitEnabled &&
+                          isCustomer &&
+                          !comment.isInternal && (
+                            <SplitCommentButton
+                              commentId={comment.id}
+                              ticketId={ticket.id}
+                              ticketNumber={ticket.ticketNumber}
+                              ticketSubject={ticket.subject}
+                            />
+                          )}
+                      </div>
+                      {!isRichTextEmpty(comment.content) && (
+                        <RichTextContent content={comment.content} />
+                      )}
+                      <MessageTranslation messageKey={comment.id} />
+
+                      {commentAttachments.length > 0 && (
+                        <div
+                          className={
+                            isRichTextEmpty(comment.content)
+                              ? ""
+                              : "mt-3 pt-3 border-t border-base-300"
+                          }
+                        >
+                          <DeletableTicketAttachments
+                            items={commentAttachments.map((a) => ({
+                              id: a.id,
+                              url: storage.url(a.storageKey),
+                              filename: a.filename,
+                              mimeType: a.mimeType,
+                              fileSize: a.fileSize,
+                              canDelete: canDeleteAttachment(a.uploadedByRole),
+                            }))}
+                            ticketId={ticket.id}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    {!isCustomer && avatar}
+                  </div>
+                );
+              })}
+            </ThreadTranslationsProvider>
 
             <ScrollToBottomOnMount />
           </div>

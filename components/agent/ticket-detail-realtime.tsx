@@ -22,6 +22,8 @@ export function TicketDetailRealtime({ ticketId }: { ticketId: string }) {
       }
       const channel = pusher.subscribe(channelName);
       channel.bind("comment.created", () => router.refresh());
+      channel.bind("summary.updated", () => router.refresh());
+      channel.bind("translation.created", () => router.refresh());
       unsubscribe = () => {
         channel.unbind_all();
         pusher.unsubscribe(channelName);

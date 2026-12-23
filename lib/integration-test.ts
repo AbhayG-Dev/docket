@@ -85,6 +85,33 @@ export async function testGoogleOAuthCredentials(
   };
 }
 
+/** Authenticated GET against an OpenAI-compatible `/models` endpoint —
+ * validates the API key and reachability without spending any tokens. */
+export async function testAiConnection(settings: {
+  apiKey: string;
+  baseUrl: string;
+}): Promise<CredentialTestResult> {
+  let res: Response;
+  try {
+    res = await fetch(`${settings.baseUrl.replace(/\/+$/, "")}/models`, {
+      headers: { Authorization: `Bearer ${settings.apiKey}` },
+    });
+  } catch {
+    return { ok: false, message: "Could not reach the AI provider." };
+  }
+
+  if (res.ok) {
+    return { ok: true, message: "Connected and authenticated successfully." };
+  }
+  if (res.status === 401 || res.status === 403) {
+    return { ok: false, message: "The provider rejected this API key." };
+  }
+  return {
+    ok: false,
+    message: `The AI provider returned an unexpected response (${res.status}).`,
+  };
+}
+
 /** Signed authenticated GET against Pusher's own REST API — validates
  * appId/key/secret/cluster together without triggering any event a connected
  * client would see. */

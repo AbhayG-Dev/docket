@@ -80,6 +80,28 @@ export const integrationSettings = pgTable("integration_settings", {
   r2SecretAccessKeyEncrypted: text("r2_secret_access_key_encrypted"),
   storagePublicBaseUrl: text("storage_public_base_url"),
 
+  // AI Ticket Summary — any OpenAI-compatible chat completions endpoint.
+  // Base URL/model fall back to the defaults in lib/integration-settings.ts.
+  aiSummaryBaseUrl: text("ai_summary_base_url"),
+  aiSummaryApiKeyEncrypted: text("ai_summary_api_key_encrypted"),
+  aiSummaryModel: text("ai_summary_model"),
+  aiSummaryLastTestedAt: timestamp("ai_summary_last_tested_at", {
+    withTimezone: true,
+  }),
+  aiSummaryLastTestOk: boolean("ai_summary_last_test_ok"),
+  aiSummaryLastTestError: text("ai_summary_last_test_error"),
+
+  // AI Translator (any language → English) — separate provider config from
+  // summaries so either can be enabled/differently billed independently.
+  aiTranslateBaseUrl: text("ai_translate_base_url"),
+  aiTranslateApiKeyEncrypted: text("ai_translate_api_key_encrypted"),
+  aiTranslateModel: text("ai_translate_model"),
+  aiTranslateLastTestedAt: timestamp("ai_translate_last_tested_at", {
+    withTimezone: true,
+  }),
+  aiTranslateLastTestOk: boolean("ai_translate_last_test_ok"),
+  aiTranslateLastTestError: text("ai_translate_last_test_error"),
+
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

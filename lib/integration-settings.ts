@@ -283,8 +283,51 @@ export async function getStorageSettings(): Promise<StorageSettings> {
   return { driver: "local" };
 }
 
+export const DEFAULT_AI_BASE_URL = "https://api.openai.com/v1";
+export const DEFAULT_AI_MODEL = "gpt-4o-mini";
+
+/** Canonical form used to decide whether a saved key belongs to the same
+ * provider URL. Trailing slashes are ignored by the AI fetch callers too. */
+export function normalizeAiBaseUrl(baseUrl: string | null | undefined): string {
+  const trimmed = baseUrl?.trim();
+  return (trimmed || DEFAULT_AI_BASE_URL).replace(/\/+$/, "");
+}
+
+export interface AiProviderSettings {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+}
+
+/** DB-only (no env fallback): AI is opt-in from Admin → Integrations so
+ * ticket content never leaves the server unless an admin configured a provider. */
+export async function getAiSummarySettings(): Promise<AiProviderSettings | null> {
+  const row = await getRow();
+  if (!row?.aiSummaryApiKeyEncrypted) {
+    return null;
+  }
+  return {
+    apiKey: decryptSecret(row.aiSummaryApiKeyEncrypted),
+    baseUrl: nonEmpty(row.aiSummaryBaseUrl) ?? DEFAULT_AI_BASE_URL,
+    model: nonEmpty(row.aiSummaryModel) ?? DEFAULT_AI_MODEL,
+  };
+}
+
+export async function getAiTranslateSettings(): Promise<AiProviderSettings | null> {
+  const row = await getRow();
+  if (!row?.aiTranslateApiKeyEncrypted) {
+    return null;
+  }
+  return {
+    apiKey: decryptSecret(row.aiTranslateApiKeyEncrypted),
+    baseUrl: nonEmpty(row.aiTranslateBaseUrl) ?? DEFAULT_AI_BASE_URL,
+    model: nonEmpty(row.aiTranslateModel) ?? DEFAULT_AI_MODEL,
+  };
+}
+
 /** Result of the last credential check for a section that supports one (SMTP,
- * Google, Pusher Channels, Pusher Beams, Web Push) — see lib/integration-test.ts.
+ * Google, Pusher Channels, Pusher Beams, Web Push, AI) — see
+ * lib/integration-test.ts.
  * `lastTestOk` is null until the first check ever runs, and reset to null
  * whenever the section becomes incomplete. */
 export interface LastTestResult {
@@ -294,6 +337,16 @@ export interface LastTestResult {
 }
 
 export interface IntegrationSettingsSummary {
+  aiSummary: {
+    baseUrl: string;
+    model: string;
+    hasApiKey: boolean;
+  } & LastTestResult;
+  aiTranslate: {
+    baseUrl: string;
+    model: string;
+    hasApiKey: boolean;
+  } & LastTestResult;
   google: { clientId: string; hasClientSecret: boolean } & LastTestResult;
   push: { provider: PushProvider };
   pusherBeams: { instanceId: string; hasSecretKey: boolean } & LastTestResult;
@@ -334,6 +387,22 @@ export interface IntegrationSettingsSummary {
 export async function getIntegrationSettingsSummary(): Promise<IntegrationSettingsSummary> {
   const row = await getRow();
   return {
+    aiSummary: {
+      baseUrl: row?.aiSummaryBaseUrl ?? "",
+      model: row?.aiSummaryModel ?? "",
+      hasApiKey: !!row?.aiSummaryApiKeyEncrypted,
+      lastTestedAt: row?.aiSummaryLastTestedAt?.toISOString() ?? null,
+      lastTestOk: row?.aiSummaryLastTestOk ?? null,
+      lastTestError: row?.aiSummaryLastTestError ?? null,
+    },
+    aiTranslate: {
+      baseUrl: row?.aiTranslateBaseUrl ?? "",
+      model: row?.aiTranslateModel ?? "",
+      hasApiKey: !!row?.aiTranslateApiKeyEncrypted,
+      lastTestedAt: row?.aiTranslateLastTestedAt?.toISOString() ?? null,
+      lastTestOk: row?.aiTranslateLastTestOk ?? null,
+      lastTestError: row?.aiTranslateLastTestError ?? null,
+    },
     smtp: {
       host: row?.smtpHost ?? "",
       port: row?.smtpPort ?? 587,

@@ -155,6 +155,13 @@
       "when": 1796720730613,
       "tag": "0021_grey_outlaw_kid",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798007437063,
+      "tag": "0022_productive_nova",
+      "breakpoints": true
     }
   ]
 }
