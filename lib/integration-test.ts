@@ -1,6 +1,9 @@
 import PushNotifications from "@pusher/push-notifications-server";
 import nodemailer from "nodemailer";
 import PusherServer from "pusher";
+import { getAiBaseUrlError } from "@/lib/ai/url";
+
+const AI_TEST_TIMEOUT_MS = 30_000;
 
 export interface CredentialTestResult {
   message: string;
@@ -91,12 +94,22 @@ export async function testAiConnection(settings: {
   apiKey: string;
   baseUrl: string;
 }): Promise<CredentialTestResult> {
+  const baseUrlError = getAiBaseUrlError(settings.baseUrl);
+  if (baseUrlError) {
+    return { ok: false, message: baseUrlError };
+  }
+
   let res: Response;
   try {
-    res = await fetch(`${settings.baseUrl.replace(/\/+$/, "")}/models`, {
+    res = await fetch(`${settings.baseUrl.trim().replace(/\/+$/, "")}/models`, {
       headers: { Authorization: `Bearer ${settings.apiKey}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(AI_TEST_TIMEOUT_MS),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return { ok: false, message: "The AI provider timed out." };
+    }
     return { ok: false, message: "Could not reach the AI provider." };
   }
 

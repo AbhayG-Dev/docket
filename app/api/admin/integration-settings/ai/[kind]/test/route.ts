@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { getAiBaseUrlError } from "@/lib/ai/url";
 import { requireAdminFromRequest } from "@/lib/authz";
 import {
   DEFAULT_AI_BASE_URL,
@@ -44,6 +45,13 @@ export async function POST(
   const baseUrl =
     (typeof body.baseUrl === "string" ? body.baseUrl.trim() : "") ||
     DEFAULT_AI_BASE_URL;
+  const baseUrlError = getAiBaseUrlError(baseUrl);
+  if (baseUrlError) {
+    return NextResponse.json(
+      { ok: false, message: baseUrlError },
+      { status: 400 }
+    );
+  }
 
   let apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
   if (!apiKey) {

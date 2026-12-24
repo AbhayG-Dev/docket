@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Job } from "pg-boss";
 import { ticketSummaries } from "@/db/schema";
+import { AiProviderError } from "@/lib/ai/client";
 import { generateTicketSummary } from "@/lib/ai/summary";
 import { db } from "@/lib/db";
 import { publishTicketSummaryUpdated } from "@/lib/realtime";
@@ -61,7 +62,9 @@ async function processJob(job: Job<TicketSummaryGeneratePayload>) {
     );
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "Failed to generate summary.";
+      error instanceof AiProviderError
+        ? error.message
+        : "Failed to generate summary.";
     console.error("[worker.ticket-summary]", ticketId, error);
     await db
       .update(ticketSummaries)

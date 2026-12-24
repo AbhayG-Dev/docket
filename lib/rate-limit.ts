@@ -15,22 +15,24 @@ export async function checkRateLimit(opts: {
   key: string;
   limit: number;
   windowMinutes: number;
+  count?: number;
 }): Promise<{ allowed: boolean; remaining: number; resetInSeconds: number }> {
   const bucketKey = `${opts.action}:${opts.key}`;
   const windowMs = opts.windowMinutes * 60 * 1000;
   const now = Date.now();
   const windowStart = new Date(Math.floor(now / windowMs) * windowMs);
+  const increment = Math.max(1, Math.trunc(opts.count ?? 1));
 
   const [row] = await db
     .insert(rateLimitHits)
-    .values({ bucketKey, windowStart, count: 1 })
+    .values({ bucketKey, windowStart, count: increment })
     .onConflictDoUpdate({
       target: [rateLimitHits.bucketKey, rateLimitHits.windowStart],
-      set: { count: sql`${rateLimitHits.count} + 1` },
+      set: { count: sql`${rateLimitHits.count} + ${increment}` },
     })
     .returning({ count: rateLimitHits.count });
 
-  const count = row?.count ?? 1;
+  const count = row?.count ?? increment;
   return {
     allowed: count <= opts.limit,
     remaining: Math.max(0, opts.limit - count),

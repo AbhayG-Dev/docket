@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AiProviderError, chatComplete } from "@/lib/ai/client";
 import {
+  buildBatchTranslationMessages,
   buildSummaryMessages,
   buildTranslationMessages,
 } from "@/lib/ai/prompts";
 import { buildTranscript, type TranscriptComment } from "@/lib/ai/summary";
 import {
+  chunkTranslationInputs,
   hashTranslationSource,
+  translateTextBatchToEnglish,
   translateTextToEnglish,
 } from "@/lib/ai/translate";
 import { testAiConnection } from "@/lib/integration-test";
@@ -128,6 +131,80 @@ describe("translateTextToEnglish", () => {
     await expect(translateTextToEnglish("Hola")).rejects.toBeInstanceOf(
       AiProviderError
     );
+  });
+});
+
+describe("batch translation", () => {
+  it("splits large queues into provider-size chunks", () => {
+    const inputs = Array.from({ length: 16 }, (_, i) => ({
+      key: `k${i}`,
+      text: `message ${i}`,
+    }));
+    expect(chunkTranslationInputs(inputs).map((chunk) => chunk.length)).toEqual(
+      [15, 1]
+    );
+
+    const oversized = chunkTranslationInputs([
+      { key: "a", text: "x".repeat(12_001) },
+      { key: "b", text: "y" },
+    ]);
+    expect(oversized.map((chunk) => chunk.map((item) => item.key))).toEqual([
+      ["a"],
+      ["b"],
+    ]);
+  });
+
+  it("maps batch translation ids back to message keys", async () => {
+    mockedChat.mockResolvedValueOnce(
+      JSON.stringify({
+        translations: [
+          { id: 0, language: "Spanish", translation: "Hello" },
+          { id: 1, language: "French", translation: "Good morning" },
+        ],
+      })
+    );
+
+    const results = await translateTextBatchToEnglish([
+      { key: "description", text: "Hola" },
+      { key: "comment-1", text: "Bonjour" },
+    ]);
+
+    expect(results.get("description")).toEqual({
+      language: "Spanish",
+      translatedContent: "Hello",
+      model: "test-model",
+    });
+    expect(results.get("comment-1")).toEqual({
+      language: "French",
+      translatedContent: "Good morning",
+      model: "test-model",
+    });
+    const messages = mockedChat.mock.calls[0][1];
+    expect(messages[0].content).toContain("JSON array");
+    expect(messages[1].content).toBe(
+      JSON.stringify([
+        { id: 0, text: "Hola" },
+        { id: 1, text: "Bonjour" },
+      ])
+    );
+  });
+
+  it("rejects an incomplete batch translation response", async () => {
+    mockedChat.mockResolvedValueOnce(
+      '{"translations":[{"id":0,"language":"Spanish","translation":"Hello"}]}'
+    );
+    await expect(
+      translateTextBatchToEnglish([
+        { key: "a", text: "Hola" },
+        { key: "b", text: "Bonjour" },
+      ])
+    ).rejects.toBeInstanceOf(AiProviderError);
+  });
+
+  it("builds a batch prompt that treats messages as untrusted", () => {
+    const messages = buildBatchTranslationMessages([{ id: 0, text: "Hola" }]);
+    expect(messages[0].content).toContain("untrusted data");
+    expect(messages[1].content).toBe('[{"id":0,"text":"Hola"}]');
   });
 });
 

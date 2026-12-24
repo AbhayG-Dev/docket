@@ -5,7 +5,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getSession = vi.fn();
 const getTicketSummary = vi.fn();
+const getAiSummarySettings = vi.fn();
+const checkRateLimit = vi.fn();
+const enqueueJob = vi.fn();
 const publishTicketSummaryUpdated = vi.fn();
+const selectLimit = vi.fn();
+const onConflictDoUpdate = vi.fn();
+const insertValues = vi.fn((..._args: unknown[]) => ({
+  onConflictDoUpdate,
+}));
+const insert = vi.fn((..._args: unknown[]) => ({ values: insertValues }));
 const updateReturning = vi.fn();
 const updateWhere = vi.fn((_where: SQL<unknown>) => ({
   returning: updateReturning,
@@ -18,16 +27,20 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/lib/db", () => ({
   db: {
+    insert: (...args: unknown[]) => insert(...args),
     select: () => ({
       from: () => ({
-        where: () => ({ limit: vi.fn().mockResolvedValue([]) }),
+        where: () => ({ limit: selectLimit }),
       }),
     }),
     update: (...args: unknown[]) => update(...args),
   },
 }));
 vi.mock("@/lib/integration-settings", () => ({
-  getAiSummarySettings: vi.fn(),
+  getAiSummarySettings: (...args: unknown[]) => getAiSummarySettings(...args),
+}));
+vi.mock("@/lib/rate-limit", () => ({
+  checkRateLimit: (...args: unknown[]) => checkRateLimit(...args),
 }));
 vi.mock("@/lib/realtime", () => ({
   publishTicketSummaryUpdated: (...args: unknown[]) =>
@@ -41,10 +54,10 @@ vi.mock("@/lib/tickets/summaries", () => ({
   getTicketSummary: (...args: unknown[]) => getTicketSummary(...args),
 }));
 vi.mock("@/lib/worker/enqueue", () => ({
-  enqueueJob: vi.fn(),
+  enqueueJob: (...args: unknown[]) => enqueueJob(...args),
 }));
 
-import { PATCH } from "@/app/api/tickets/[id]/summary/route";
+import { PATCH, POST } from "@/app/api/tickets/[id]/summary/route";
 
 function historySummary(overrides: Record<string, unknown> = {}) {
   return {
@@ -71,6 +84,21 @@ function patchSummary(body: unknown) {
   );
 }
 
+function postSummary(body?: unknown) {
+  return POST(
+    new NextRequest("http://localhost/api/tickets/t1/summary", {
+      ...(body === undefined
+        ? {}
+        : {
+            body: JSON.stringify(body),
+            headers: { "content-type": "application/json" },
+          }),
+      method: "POST",
+    }),
+    { params: Promise.resolve({ id: "t1" }) }
+  );
+}
+
 describe("PATCH /api/tickets/[id]/summary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -83,6 +111,18 @@ describe("PATCH /api/tickets/[id]/summary", () => {
         role: "agent",
       },
     });
+    getAiSummarySettings.mockResolvedValue({
+      apiKey: "saved-key",
+      baseUrl: "https://ai.example.test/v1",
+      model: "test-model",
+    });
+    checkRateLimit.mockResolvedValue({
+      allowed: true,
+      remaining: 9,
+      resetInSeconds: 600,
+    });
+    selectLimit.mockResolvedValue([{ id: "t1" }]);
+    onConflictDoUpdate.mockResolvedValue(undefined);
     publishTicketSummaryUpdated.mockResolvedValue(undefined);
   });
 
@@ -146,5 +186,48 @@ describe("PATCH /api/tickets/[id]/summary", () => {
 
     expect(res.status).toBe(409);
     expect(publishTicketSummaryUpdated).not.toHaveBeenCalled();
+  });
+
+  it("rejects regenerating an edited summary without confirmation", async () => {
+    getTicketSummary.mockResolvedValueOnce(historySummary({ isEdited: true }));
+
+    const res = await postSummary();
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain("Confirm to continue");
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it("regenerates an edited summary after explicit confirmation", async () => {
+    getTicketSummary.mockResolvedValueOnce(historySummary({ isEdited: true }));
+
+    const res = await postSummary({ replaceEdited: true });
+
+    expect(res.status).toBe(202);
+    expect(checkRateLimit).toHaveBeenCalledWith({
+      action: "ticket_summary_generate",
+      key: "agent-1",
+      limit: 10,
+      windowMinutes: 10,
+    });
+    expect(insert).toHaveBeenCalled();
+    expect(enqueueJob).toHaveBeenCalled();
+  });
+
+  it("rate limits repeated summary generation", async () => {
+    getTicketSummary.mockResolvedValueOnce(historySummary());
+    checkRateLimit.mockResolvedValueOnce({
+      allowed: false,
+      remaining: 0,
+      resetInSeconds: 300,
+    });
+
+    const res = await postSummary();
+
+    expect(res.status).toBe(429);
+    expect(insert).not.toHaveBeenCalled();
+    expect(enqueueJob).not.toHaveBeenCalled();
   });
 });

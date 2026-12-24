@@ -7,6 +7,24 @@ Notable changes to Docket. The format follows
 Docket is below 1.0.0, so a minor version bump can still contain a breaking change.
 Anything needing manual work on upgrade is called out under **Upgrade notes**.
 
+## [0.13.0] - 2026-12-24
+
+### Added
+
+- **AI ticket summaries for agents.** Admins can configure an OpenAI-compatible summary provider under **Admin → Integrations**. Agents can summarize a ticket from the thread, see when new messages made it stale, edit the summary, and regenerate it. Generation runs in the worker, updates live, preserves the previous summary on failure, and requires confirmation before replacing a manual edit.
+- **AI English translations for ticket messages.** A separately configured translator provider translates the ticket description and comments into English on request or with **Translate all to English**. Translations are cached per message until its text changes, shared with other agents, and can be hidden per message or across the thread. Long threads are translated in batches.
+- **AI provider settings and connection tests.** Separate summary and translator base URL, API key and model settings, with save-time testing and saved-key checks when changing the base URL. Credentials are trimmed and encrypted at rest.
+
+### Security
+
+- **AI provider requests are restricted to safe destinations.** Base URLs must use HTTPS (except `http://localhost` for local Ollama), reject embedded credentials and private, link-local or internal addresses, and disable redirects. Connection tests and chat calls time out, and the admin test route applies the same checks.
+- **AI features fail safe.** API keys that cannot be decrypted are treated as not configured instead of breaking ticket pages or summary requests. Summary generation and translation are rate-limited, unexpected worker errors store a generic message, and regenerating an edited summary requires explicit confirmation.
+
+### Upgrade notes
+
+- **Migration 0022 must run before the new version serves traffic.** It adds `ticket_summaries`, `ticket_translations` and the AI columns on `integration_settings`, all additive with no changes to existing rows. The default `DOCKET_ROLE=all` and the compose `migrate` step apply it on start. If you set `DOCKET_RUN_MIGRATIONS=false` or run `DOCKET_ROLE=app` on its own, run `DOCKET_ROLE=migrate` (or `pnpm db:migrate`) first.
+- **AI is opt-in and off by default.** Configure the summary and translator providers separately in **Admin → Integrations**; no ticket content is sent to a provider until configured.
+
 ## [0.12.0] - 2026-12-21
 
 ### Changed
@@ -454,7 +472,8 @@ Replying by email, satisfaction ratings after a request is closed, a spreadsheet
 of the request list itself, one-click deploy buttons, and attachments and webhooks in the
 public API. See the Roadmap in the README.
 
-[Unreleased]: https://github.com/stack256org/docket/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/stack256org/docket/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/stack256org/docket/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/stack256org/docket/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/stack256org/docket/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/stack256org/docket/compare/v0.9.0...v0.10.0

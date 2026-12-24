@@ -123,12 +123,19 @@ export function TicketSummaryCard({
     };
   }, [summary, ticketId, router]);
 
-  async function startGenerate() {
+  async function startGenerate(options?: { replaceEdited?: boolean }) {
     setRequesting(true);
     try {
-      const res = await fetch(`/api/tickets/${ticketId}/summary`, {
-        method: "POST",
-      });
+      const res = await fetch(
+        `/api/tickets/${ticketId}/summary`,
+        options?.replaceEdited
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ replaceEdited: true }),
+            }
+          : { method: "POST" }
+      );
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
         status?: string;
@@ -332,7 +339,7 @@ export function TicketSummaryCard({
           </span>
           <Button
             disabled={requesting}
-            onClick={() => void startGenerate()}
+            onClick={regenerate}
             size="xs"
             type="button"
             variant="outline"
@@ -407,7 +414,7 @@ export function TicketSummaryCard({
             <Button
               onClick={() => {
                 setConfirmRegenerate(false);
-                void startGenerate();
+                void startGenerate({ replaceEdited: true });
               }}
               size="sm"
               type="button"

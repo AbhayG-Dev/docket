@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { integrationSettings } from "@/db/schema/integration-settings";
+import { getAiBaseUrlError } from "@/lib/ai/url";
 import { audit } from "@/lib/audit";
 import { requireAdminFromRequest } from "@/lib/authz";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
@@ -54,6 +55,15 @@ function secretField(incoming: unknown): string | null | undefined {
     return null;
   }
   return encryptSecret(incoming);
+}
+
+/** Trims pasted AI credentials before encrypting, matching the test route. */
+function trimmedSecretField(incoming: unknown): string | null | undefined {
+  if (typeof incoming !== "string") {
+    return;
+  }
+  const trimmed = incoming.trim();
+  return trimmed === "" ? null : encryptSecret(trimmed);
 }
 
 /** Drops keys whose resolved value is undefined, so drizzle only touches submitted fields. */
@@ -133,9 +143,18 @@ async function applyAiProviderSection(args: {
 
   const aiUpdates = compact({
     [fields.baseUrl]: plainField(section.baseUrl),
-    [fields.key]: secretField(section.apiKey),
+    [fields.key]: trimmedSecretField(section.apiKey),
     [fields.model]: plainField(section.model),
   });
+  const mergedBaseUrl =
+    fields.baseUrl in aiUpdates
+      ? (aiUpdates[fields.baseUrl] as string | null | undefined)
+      : existing?.[fields.baseUrl];
+  const effectiveBaseUrl = mergedBaseUrl ?? DEFAULT_AI_BASE_URL;
+  const baseUrlError = getAiBaseUrlError(effectiveBaseUrl);
+  if (baseUrlError) {
+    return baseUrlError;
+  }
   const baseUrlChanged =
     fields.baseUrl in aiUpdates &&
     normalizeAiBaseUrl(
@@ -148,24 +167,37 @@ async function applyAiProviderSection(args: {
   Object.assign(updates, aiUpdates);
   auditSections.push(name);
 
-  const mergedBaseUrl =
-    fields.baseUrl in aiUpdates
-      ? (aiUpdates[fields.baseUrl] as string | null | undefined)
-      : existing?.[fields.baseUrl];
   const mergedKeyEncrypted =
     fields.key in aiUpdates
       ? (aiUpdates[fields.key] as string | null | undefined)
       : existing?.[fields.key];
 
   if (mergedKeyEncrypted) {
-    const result = await testAiConnection({
-      apiKey: decryptSecret(mergedKeyEncrypted),
-      baseUrl: mergedBaseUrl ?? DEFAULT_AI_BASE_URL,
-    });
-    updates[fields.testedAt] = new Date();
-    updates[fields.testOk] = result.ok;
-    updates[fields.testError] = result.ok ? null : result.message;
-    testedSections[name] = result;
+    let apiKey: string | null = null;
+    try {
+      apiKey = decryptSecret(mergedKeyEncrypted) || null;
+    } catch (error) {
+      console.error(
+        `[integration-settings] Could not decrypt the AI ${name === "aiSummary" ? "summary" : "translation"} API key.`,
+        error
+      );
+    }
+    if (apiKey) {
+      const result = await testAiConnection({
+        apiKey,
+        baseUrl: effectiveBaseUrl,
+      });
+      updates[fields.testedAt] = new Date();
+      updates[fields.testOk] = result.ok;
+      updates[fields.testError] = result.ok ? null : result.message;
+      testedSections[name] = result;
+    } else {
+      const message = "Could not decrypt the saved API key.";
+      updates[fields.testedAt] = new Date();
+      updates[fields.testOk] = false;
+      updates[fields.testError] = message;
+      testedSections[name] = { ok: false, message };
+    }
   } else {
     updates[fields.testedAt] = null;
     updates[fields.testOk] = null;

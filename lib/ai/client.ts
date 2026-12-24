@@ -1,3 +1,5 @@
+import { getAiBaseUrlError } from "@/lib/ai/url";
+
 export interface AiChatMessage {
   content: string;
   role: "system" | "user" | "assistant";
@@ -23,7 +25,11 @@ export async function chatComplete(
   messages: AiChatMessage[],
   options?: { maxTokens?: number }
 ): Promise<string> {
-  const url = `${config.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const baseUrlError = getAiBaseUrlError(config.baseUrl);
+  if (baseUrlError) {
+    throw new AiProviderError(baseUrlError);
+  }
+  const url = `${config.baseUrl.trim().replace(/\/+$/, "")}/chat/completions`;
 
   let res: Response;
   try {
@@ -39,6 +45,7 @@ export async function chatComplete(
         temperature: 0.2,
         ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
       }),
+      redirect: "error",
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
   } catch (error) {

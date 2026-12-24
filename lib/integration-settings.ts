@@ -299,6 +299,21 @@ export interface AiProviderSettings {
   model: string;
 }
 
+function decryptAiApiKey(
+  label: "summary" | "translation",
+  encrypted: string
+): string | null {
+  try {
+    return decryptSecret(encrypted) || null;
+  } catch (error) {
+    console.error(
+      `[integration-settings] Could not decrypt the AI ${label} API key.`,
+      error
+    );
+    return null;
+  }
+}
+
 /** DB-only (no env fallback): AI is opt-in from Admin → Integrations so
  * ticket content never leaves the server unless an admin configured a provider. */
 export async function getAiSummarySettings(): Promise<AiProviderSettings | null> {
@@ -306,8 +321,12 @@ export async function getAiSummarySettings(): Promise<AiProviderSettings | null>
   if (!row?.aiSummaryApiKeyEncrypted) {
     return null;
   }
+  const apiKey = decryptAiApiKey("summary", row.aiSummaryApiKeyEncrypted);
+  if (!apiKey) {
+    return null;
+  }
   return {
-    apiKey: decryptSecret(row.aiSummaryApiKeyEncrypted),
+    apiKey,
     baseUrl: nonEmpty(row.aiSummaryBaseUrl) ?? DEFAULT_AI_BASE_URL,
     model: nonEmpty(row.aiSummaryModel) ?? DEFAULT_AI_MODEL,
   };
@@ -318,8 +337,12 @@ export async function getAiTranslateSettings(): Promise<AiProviderSettings | nul
   if (!row?.aiTranslateApiKeyEncrypted) {
     return null;
   }
+  const apiKey = decryptAiApiKey("translation", row.aiTranslateApiKeyEncrypted);
+  if (!apiKey) {
+    return null;
+  }
   return {
-    apiKey: decryptSecret(row.aiTranslateApiKeyEncrypted),
+    apiKey,
     baseUrl: nonEmpty(row.aiTranslateBaseUrl) ?? DEFAULT_AI_BASE_URL,
     model: nonEmpty(row.aiTranslateModel) ?? DEFAULT_AI_MODEL,
   };

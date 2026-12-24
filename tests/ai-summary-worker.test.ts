@@ -30,6 +30,7 @@ vi.mock("@/lib/realtime", () => ({
     publishTicketSummaryUpdated(...args),
 }));
 
+import { AiProviderError } from "@/lib/ai/client";
 import { handleTicketSummaryGenerate } from "@/lib/worker/handlers/ticket-summary-generate";
 
 function runJob() {
@@ -100,11 +101,28 @@ describe("ticket summary worker", () => {
     spy.mockRestore();
     expect(updateSet).toHaveBeenCalledWith(
       expect.objectContaining({
-        error: "provider down",
+        error: "Failed to generate summary.",
         status: "failed",
       })
     );
     const { sql } = new PgDialect().sqlToQuery(updateWhere.mock.calls[0][0]);
     expect(sql).toContain('"status" = $');
+  });
+
+  it("keeps a safe AI provider error message for agents", async () => {
+    generateTicketSummary.mockRejectedValue(
+      new AiProviderError("The AI provider rejected the API key.")
+    );
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await runJob();
+
+    spy.mockRestore();
+    expect(updateSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: "The AI provider rejected the API key.",
+        status: "failed",
+      })
+    );
   });
 });

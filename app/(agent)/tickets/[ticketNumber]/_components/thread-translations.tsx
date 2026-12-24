@@ -27,6 +27,7 @@ interface TranslationsContextValue {
   setHidden: (messageKey: string, hidden: boolean) => void;
   setHideAll: (value: boolean) => void;
   translate: (messageKey: string) => Promise<void>;
+  translateMany: (messageKeys: string[]) => Promise<boolean>;
   translations: Record<string, TranslationInfo>;
 }
 
@@ -186,6 +187,103 @@ export function ThreadTranslationsProvider({
     [ticketId]
   );
 
+  const translateMany = useCallback(
+    async (messageKeys: string[]): Promise<boolean> => {
+      const keys = Array.from(new Set(messageKeys.filter(Boolean)));
+      if (keys.length === 0) {
+        return true;
+      }
+      setErrors((prev) => {
+        const next = { ...prev };
+        for (const key of keys) {
+          delete next[key];
+        }
+        return next;
+      });
+      setInFlight((prev) => {
+        const next = { ...prev };
+        for (const key of keys) {
+          next[key] = true;
+        }
+        return next;
+      });
+      try {
+        const res = await fetch(`/api/tickets/${ticketId}/translate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messageKeys: keys }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          results?: Record<
+            string,
+            {
+              error?: string;
+              language?: string;
+              translatedContent?: string;
+            }
+          >;
+        };
+        if (!res.ok) {
+          const message = data.error ?? "Translation failed.";
+          setErrors((prev) => {
+            const next = { ...prev };
+            for (const key of keys) {
+              next[key] = message;
+            }
+            return next;
+          });
+          return false;
+        }
+        const results = data.results ?? {};
+        setTranslations((prev) => {
+          const next = { ...prev };
+          for (const key of keys) {
+            const item = results[key];
+            if (item?.language && item.translatedContent) {
+              next[key] = {
+                language: item.language,
+                translatedContent: item.translatedContent,
+              };
+            }
+          }
+          return next;
+        });
+        setErrors((prev) => {
+          const next = { ...prev };
+          for (const key of keys) {
+            const item = results[key];
+            if (item?.language && item.translatedContent) {
+              delete next[key];
+            } else if (item?.error) {
+              next[key] = item.error;
+            }
+          }
+          return next;
+        });
+        return true;
+      } catch {
+        setErrors((prev) => {
+          const next = { ...prev };
+          for (const key of keys) {
+            next[key] = "Network error. Please try again.";
+          }
+          return next;
+        });
+        return false;
+      } finally {
+        setInFlight((prev) => {
+          const next = { ...prev };
+          for (const key of keys) {
+            delete next[key];
+          }
+          return next;
+        });
+      }
+    },
+    [ticketId]
+  );
+
   const value = useMemo<TranslationsContextValue>(
     () => ({
       aiConfigured,
@@ -196,6 +294,7 @@ export function ThreadTranslationsProvider({
       setHidden,
       setHideAll,
       translate,
+      translateMany,
       translations,
     }),
     [
@@ -207,6 +306,7 @@ export function ThreadTranslationsProvider({
       setHidden,
       setHideAll,
       translate,
+      translateMany,
       translations,
     ]
   );
@@ -262,19 +362,12 @@ export function ThreadTranslateToolbar({
     }
     setBusy(true);
     try {
-      const workers = Array.from(
-        { length: Math.min(2, queue.length) },
-        async () => {
-          for (;;) {
-            const key = queue.shift();
-            if (!key) {
-              return;
-            }
-            await ctx.translate(key);
-          }
+      for (let i = 0; i < queue.length; i += 100) {
+        const ok = await ctx.translateMany(queue.slice(i, i + 100));
+        if (!ok) {
+          break;
         }
-      );
-      await Promise.all(workers);
+      }
     } finally {
       setBusy(false);
     }

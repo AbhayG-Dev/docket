@@ -51,7 +51,7 @@ vi.mock("@/lib/web-push", () => ({
 
 import { POST as testAiProvider } from "@/app/api/admin/integration-settings/ai/[kind]/test/route";
 import { PATCH as patchIntegrationSettings } from "@/app/api/admin/integration-settings/route";
-import { encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 
 function callTestAi(kind: "summary" | "translator", body: unknown) {
   return testAiProvider(
@@ -208,5 +208,90 @@ describe("AI provider settings security", () => {
         aiSummaryModel: null,
       })
     );
+  });
+
+  it("rejects a private base URL on the test route", async () => {
+    const res = await callTestAi("summary", {
+      apiKey: "key",
+      baseUrl: "http://169.254.169.254/latest/meta-data",
+    });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).ok).toBe(false);
+    expect(testAiConnection).not.toHaveBeenCalled();
+  });
+
+  it("rejects saving a private base URL", async () => {
+    const res = await callPatch({
+      aiSummary: {
+        apiKey: "new-key",
+        baseUrl: "https://10.0.0.5/v1",
+      },
+    });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("private or link-local");
+    expect(testAiConnection).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it("rejects saving a plain HTTP base URL", async () => {
+    const res = await callPatch({
+      aiSummary: {
+        apiKey: "new-key",
+        baseUrl: "http://api.openai.com/v1",
+      },
+    });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("Use an HTTPS base URL");
+    expect(testAiConnection).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it("does not crash when the saved API key cannot be decrypted", async () => {
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    selectLimit.mockResolvedValueOnce([
+      {
+        aiSummaryApiKeyEncrypted: "corrupt-key",
+        aiSummaryBaseUrl: "https://saved.example/v1",
+        aiSummaryModel: "saved-model",
+      },
+    ]);
+
+    const res = await callPatch({ aiSummary: { model: "new-model" } });
+
+    expect(res.status).toBe(200);
+    expect(testAiConnection).not.toHaveBeenCalled();
+    expect(insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aiSummaryLastTestError: "Could not decrypt the saved API key.",
+        aiSummaryLastTestOk: false,
+        aiSummaryModel: "new-model",
+      })
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("AI summary API key"),
+      expect.anything()
+    );
+    errorSpy.mockRestore();
+  });
+
+  it("trims the API key before encrypting and testing it", async () => {
+    const res = await callPatch({
+      aiSummary: { apiKey: "  new-key\n" },
+    });
+
+    expect(res.status).toBe(200);
+    expect(testAiConnection).toHaveBeenCalledWith({
+      apiKey: "new-key",
+      baseUrl: "https://saved.example/v1",
+    });
+    const values = insertValues.mock.calls[0][0] as {
+      aiSummaryApiKeyEncrypted: string;
+    };
+    expect(decryptSecret(values.aiSummaryApiKeyEncrypted)).toBe("new-key");
   });
 });

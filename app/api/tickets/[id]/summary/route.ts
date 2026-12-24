@@ -6,6 +6,7 @@ import { ticketSummaries, tickets } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getAiSummarySettings } from "@/lib/integration-settings";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { publishTicketSummaryUpdated } from "@/lib/realtime";
 import { resolveMergedTicketId } from "@/lib/tickets/merge";
 import {
@@ -80,6 +81,17 @@ export async function POST(
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
+  let replaceEdited = false;
+  try {
+    const text = await request.text();
+    if (text) {
+      const body = JSON.parse(text) as { replaceEdited?: unknown };
+      replaceEdited = body?.replaceEdited === true;
+    }
+  } catch {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+
   const settings = await getAiSummarySettings();
   if (!settings) {
     return NextResponse.json(
@@ -91,6 +103,28 @@ export async function POST(
   const existing = await getTicketSummary(ticketId);
   if (existing?.status === "generating") {
     return NextResponse.json({ status: "generating" }, { status: 202 });
+  }
+  if (existing?.isEdited && !replaceEdited) {
+    return NextResponse.json(
+      {
+        error:
+          "Regenerating will replace the edited summary. Confirm to continue.",
+      },
+      { status: 409 }
+    );
+  }
+
+  const { allowed } = await checkRateLimit({
+    action: "ticket_summary_generate",
+    key: session.user.id,
+    limit: 10,
+    windowMinutes: 10,
+  });
+  if (!allowed) {
+    return NextResponse.json(
+      { error: "Too many summary generations. Please try again later." },
+      { status: 429 }
+    );
   }
 
   const now = new Date();
